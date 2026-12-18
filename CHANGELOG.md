@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- FIT exports write the session's average step length in millimetres per step, as FIT defines it. They used to write metres per stride, so a walk with a 731 mm step showed 1.5 mm.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed
