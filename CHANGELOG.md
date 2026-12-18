@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `MiFitnessActivitiesClient.iter_fitness_data(key, start_time=..., end_time=...)` yields the Mi Fitness fitness-data rows for a key, such as `steps`, in a time window. Each row has its value decoded from JSON. It follows pagination and returns rows near the start of the window, which the service leaves out unless it is asked from a few hours earlier.
+
+### Fixed
+
+- Fitness-data requests, including the workout detail lookup, now bound the time window. The service ignored the `startTime` and `endTime` keys the client sent.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed

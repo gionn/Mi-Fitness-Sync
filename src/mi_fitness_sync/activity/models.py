@@ -17,6 +17,16 @@ class ActivityPage:
     next_key: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class FitnessDataRow:
+    """One Mi Fitness fitness-data record, with its value blob decoded from JSON."""
+
+    sid: str
+    key: str
+    time: int
+    value: dict[str, Any]
+
+
 @dataclass(slots=True)
 class FitnessDataPage:
     items: list[dict[str, Any]]

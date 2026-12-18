@@ -21,6 +21,7 @@ from mi_fitness_sync.activity.models import (
     ActivityPage,
     ActivitySample,
     FitnessDataPage,
+    FitnessDataRow,
     TrackPoint,
 )
 from mi_fitness_sync.activity.transport import (
@@ -55,6 +56,8 @@ MAX_ACTIVITY_PAGE_SIZE = 50
 DEFAULT_TIMEOUT_SECONDS = 30
 DETAIL_DATA_KEY = "huami_sport_record"
 ACTIVITY_ID_SEARCH_WINDOW_SECONDS = 86400
+# get_fitness_data_by_time drops rows up to a few hours after the asked start time.
+FITNESS_DATA_START_PADDING_SECONDS = 6 * 3600
 
 
 class ActivitiesClientOptions(TypedDict, total=False):
@@ -161,6 +164,55 @@ class MiFitnessActivitiesClient:
             if not page.has_more or not page.next_key:
                 break
             next_key = page.next_key
+
+    def iter_fitness_data(
+        self, key: str, *, start_time: int, end_time: int
+    ) -> Iterator[FitnessDataRow]:
+        """Yield the fitness-data rows of ``key`` timed within [start_time, end_time]."""
+        if end_time < start_time:
+            msg = f"end_time {end_time} is before start_time {start_time}."
+            raise ValueError(msg)
+        for item in self._iter_fitness_data_items(
+            key=key, start_time=start_time, end_time=end_time
+        ):
+            yield self._parse_fitness_data_row(key, item)
+
+    def _iter_fitness_data_items(
+        self, *, key: str, start_time: int, end_time: int
+    ) -> Iterator[dict[str, Any]]:
+        next_key: str | None = None
+        while True:
+            page = self._fetch_fitness_data_page(
+                key=key,
+                start_time=max(start_time - FITNESS_DATA_START_PADDING_SECONDS, 0),
+                end_time=end_time,
+                next_key=next_key,
+            )
+            for item in page.items:
+                item_time = coerce_int(item.get("time"))
+                if item_time is not None and start_time <= item_time <= end_time:
+                    yield item
+            if not page.has_more or not page.next_key:
+                return
+            next_key = page.next_key
+
+    @staticmethod
+    def _parse_fitness_data_row(key: str, item: dict[str, Any]) -> FitnessDataRow:
+        time_value = coerce_int(item.get("time")) or 0
+        raw_value = item.get("value")
+        try:
+            value = json.loads(raw_value) if isinstance(raw_value, str) else None
+        except json.JSONDecodeError:
+            value = None
+        if not isinstance(value, dict):
+            msg = f"Mi Fitness {key} row at {time_value} does not hold a JSON object value."
+            raise MiFitnessError(msg)
+        return FitnessDataRow(
+            sid=str(item.get("sid") or ""),
+            key=str(item.get("key") or key),
+            time=time_value,
+            value=value,
+        )
 
     def get_activity_by_id(
         self,
@@ -413,24 +465,15 @@ class MiFitnessActivitiesClient:
         if end_time is None:
             end_time = start_time + (activity.duration_seconds or ACTIVITY_ID_SEARCH_WINDOW_SECONDS)
         record_time = activity.raw_record.get("time")
-        next_key: str | None = None
-        while True:
-            page = self._fetch_fitness_data_page(
-                key=DETAIL_DATA_KEY,
-                start_time=start_time,
-                end_time=end_time,
-                next_key=next_key,
-            )
-            for item in page.items:
-                if (
-                    str(item.get("sid") or "") == activity.sid
-                    and str(item.get("key") or "") == activity.key
-                    and (record_time is None or item.get("time") == record_time)
-                ):
-                    return item
-            if not page.has_more or not page.next_key:
-                break
-            next_key = page.next_key
+        for item in self._iter_fitness_data_items(
+            key=DETAIL_DATA_KEY, start_time=start_time, end_time=end_time
+        ):
+            if (
+                str(item.get("sid") or "") == activity.sid
+                and str(item.get("key") or "") == activity.key
+                and (record_time is None or item.get("time") == record_time)
+            ):
+                return item
         return {}
 
     def _build_activity_detail_from_item(
@@ -512,18 +555,19 @@ class MiFitnessActivitiesClient:
         end_time: int | None,
         next_key: str | None,
     ) -> FitnessDataPage:
+        # The service ignores camelCase startTime/endTime on this endpoint.
         request_payload: dict[str, Any] = {"key": key, "reverse": True}
         if start_time is not None and start_time > 0:
-            request_payload["startTime"] = start_time
+            request_payload["start_time"] = start_time
         if end_time is not None and end_time > 0:
-            request_payload["endTime"] = end_time
+            request_payload["end_time"] = end_time
         if next_key:
             request_payload["next_key"] = next_key
         payload = self._transport.request_json(
             endpoint=self._transport.get_fitness_data_time_endpoint(),
             path="/app/v1/data/get_fitness_data_by_time",
             request_payload=request_payload,
-            request_label="Mi Fitness activity detail request",
+            request_label=f"Mi Fitness {key} request",
         )
         result = payload.get("result") or {}
         raw_items = result.get("data_list") or []
