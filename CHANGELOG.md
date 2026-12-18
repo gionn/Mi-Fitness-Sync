@@ -14,6 +14,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The workout detail lookup now bounds its fitness-data request to the activity's time window. The service ignored the `startTime` and `endTime` keys the client sent.
+- FIT exports write the session's average step length in millimetres per step, as FIT defines it. They used to write metres per stride, so a walk with a 731 mm step showed 1.5 mm.
 
 ## [0.1.1] - 2026-12-17
 

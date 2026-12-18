@@ -34,6 +34,7 @@ TCX_ACTIVITY_NS = "http://www.garmin.com/xmlschemas/ActivityExtension/v2"
 XML_SCHEMA_INSTANCE_NS = "http://www.w3.org/2001/XMLSchema-instance"
 
 _CYCLING_SPORT_TYPES = frozenset({6, 7, 206, 324})
+_MILLIMETRES_PER_METRE = 1000
 
 
 class RenderExportOptions(TypedDict, total=False):
@@ -456,8 +457,9 @@ def render_fit(detail: ActivityDetail) -> bytes:
     total_strides = _total_strides(detail)
     if total_strides is not None:
         session.total_strides = total_strides
-        if detail.total_distance_meters > 0:
-            session.avg_step_length = detail.total_distance_meters / total_strides
+    avg_step_length_mm = _avg_step_length_mm(detail)
+    if avg_step_length_mm is not None:
+        session.avg_step_length = avg_step_length_mm
     if swim_summary is not None:
         _apply_swim_summary(session, swim_summary)
         session_stroke = _fit_swim_stroke(raw_report.get("main_posture"))
@@ -1073,6 +1075,14 @@ def _total_strides(detail: ActivityDetail) -> int | None:
     if steps is not None and steps > 0:
         return steps // 2
     return None
+
+
+def _avg_step_length_mm(detail: ActivityDetail) -> float | None:
+    steps = detail.activity.steps
+    distance_meters = detail.total_distance_meters
+    if steps is None or steps <= 0 or distance_meters <= 0:
+        return None
+    return distance_meters * _MILLIMETRES_PER_METRE / steps
 
 
 def _fit_sport_mapping(sport_type: int | None, proto_type: int | None = None) -> tuple[Any, Any]:

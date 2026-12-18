@@ -237,6 +237,7 @@ def _outdoor_run_detail(
     category: str = "outdoor_run",
     zone_offset_seconds: int | None = 28800,
     steps: int | None = 10000,
+    distance_meters: int | None = 5000,
     sport_report: SportReport | None = None,
     raw_report: dict[str, Any] | None = None,
 ) -> ActivityDetail:
@@ -250,7 +251,7 @@ def _outdoor_run_detail(
         start_time=1717200000,
         end_time=1717203600,
         duration_seconds=3600,
-        distance_meters=5000,
+        distance_meters=distance_meters,
         calories=400,
         steps=steps,
         sync_state="server",
@@ -579,12 +580,17 @@ class TestFitStridesAndStepLength:
         session = _fit_sessions(fit)[0]
         assert session.total_strides == 5000
 
-    def test_avg_step_length_computed(self) -> None:
-        detail = _outdoor_run_detail(steps=10000)
+    def test_avg_step_length_in_millimetres_per_step(self) -> None:
+        detail = _outdoor_run_detail(steps=9457, distance_meters=6913)
         fit = _parse_fit(render_export(detail, "fit").payload)
         session = _fit_sessions(fit)[0]
-        # 5000m / 5000 strides = 1.0m
-        assert abs(session.avg_step_length - 1.0) < 0.01
+        assert session.avg_step_length == pytest.approx(731.0, abs=0.1)
+
+    def test_no_avg_step_length_without_distance(self) -> None:
+        detail = _outdoor_run_detail(steps=9457, distance_meters=0)
+        fit = _parse_fit(render_export(detail, "fit").payload)
+        session = _fit_sessions(fit)[0]
+        assert session.avg_step_length is None
 
     def test_no_strides_when_no_steps(self) -> None:
         detail = _outdoor_run_detail(steps=None)
