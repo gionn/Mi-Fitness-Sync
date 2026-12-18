@@ -21,6 +21,7 @@ from mi_fitness_sync.activity.models import (
     ActivityPage,
     ActivitySample,
     FitnessDataPage,
+    FitnessDataRow,
     TrackPoint,
 )
 from mi_fitness_sync.activity.transport import (
@@ -164,6 +165,18 @@ class MiFitnessActivitiesClient:
                 break
             next_key = page.next_key
 
+    def iter_fitness_data(
+        self, key: str, *, start_time: int, end_time: int
+    ) -> Iterator[FitnessDataRow]:
+        """Yield the fitness-data rows of ``key`` timed within [start_time, end_time]."""
+        if end_time < start_time:
+            msg = f"end_time {end_time} is before start_time {start_time}."
+            raise ValueError(msg)
+        for item in self._iter_fitness_data_items(
+            key=key, start_time=start_time, end_time=end_time
+        ):
+            yield self._parse_fitness_data_row(key, item)
+
     def _iter_fitness_data_items(
         self, *, key: str, start_time: int, end_time: int
     ) -> Iterator[dict[str, Any]]:
@@ -182,6 +195,24 @@ class MiFitnessActivitiesClient:
             if not page.has_more or not page.next_key:
                 return
             next_key = page.next_key
+
+    @staticmethod
+    def _parse_fitness_data_row(key: str, item: dict[str, Any]) -> FitnessDataRow:
+        time_value = coerce_int(item.get("time")) or 0
+        raw_value = item.get("value")
+        try:
+            value = json.loads(raw_value) if isinstance(raw_value, str) else None
+        except json.JSONDecodeError:
+            value = None
+        if not isinstance(value, dict):
+            msg = f"Mi Fitness {key} row at {time_value} does not hold a JSON object value."
+            raise MiFitnessError(msg)
+        return FitnessDataRow(
+            sid=str(item.get("sid") or ""),
+            key=str(item.get("key") or key),
+            time=time_value,
+            value=value,
+        )
 
     def get_activity_by_id(
         self,
