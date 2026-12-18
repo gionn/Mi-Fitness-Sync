@@ -586,6 +586,24 @@ class TestFitStridesAndStepLength:
         session = _fit_sessions(fit)[0]
         assert session.avg_step_length == pytest.approx(731.0, abs=0.1)
 
+    def test_avg_step_length_at_field_limit(self) -> None:
+        detail = _outdoor_run_detail(steps=10000, distance_meters=65534)
+        fit = _parse_fit(render_export(detail, "fit").payload)
+        session = _fit_sessions(fit)[0]
+        assert session.avg_step_length == pytest.approx(6553.4, abs=0.01)
+
+    def test_no_avg_step_length_past_field_limit(self) -> None:
+        detail = _outdoor_run_detail(steps=10000, distance_meters=65535)
+        fit = _parse_fit(render_export(detail, "fit").payload)
+        session = _fit_sessions(fit)[0]
+        assert session.avg_step_length is None
+
+    def test_no_avg_step_length_for_few_steps_over_long_distance(self) -> None:
+        detail = _outdoor_run_detail(steps=100, distance_meters=10000)
+        fit = _parse_fit(render_export(detail, "fit").payload)
+        session = _fit_sessions(fit)[0]
+        assert session.avg_step_length is None
+
     def test_no_avg_step_length_without_distance(self) -> None:
         detail = _outdoor_run_detail(steps=9457, distance_meters=0)
         fit = _parse_fit(render_export(detail, "fit").payload)
