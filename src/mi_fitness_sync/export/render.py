@@ -35,6 +35,9 @@ XML_SCHEMA_INSTANCE_NS = "http://www.w3.org/2001/XMLSchema-instance"
 
 _CYCLING_SPORT_TYPES = frozenset({6, 7, 206, 324})
 _MILLIMETRES_PER_METRE = 1000
+_FIT_STEP_LENGTH_SCALE = 10
+# 0xFFFF is the FIT invalid marker for uint16 fields.
+_FIT_UINT16_MAX_VALID = 0xFFFE
 
 
 class RenderExportOptions(TypedDict, total=False):
@@ -1082,7 +1085,10 @@ def _avg_step_length_mm(detail: ActivityDetail) -> float | None:
     distance_meters = detail.total_distance_meters
     if steps is None or steps <= 0 or distance_meters <= 0:
         return None
-    return distance_meters * _MILLIMETRES_PER_METRE / steps
+    avg_step_length_mm = distance_meters * _MILLIMETRES_PER_METRE / steps
+    if round(avg_step_length_mm * _FIT_STEP_LENGTH_SCALE) > _FIT_UINT16_MAX_VALID:
+        return None
+    return avg_step_length_mm
 
 
 def _fit_sport_mapping(sport_type: int | None, proto_type: int | None = None) -> tuple[Any, Any]:
