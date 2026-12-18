@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The workout detail lookup now bounds its fitness-data request to the activity's time window. The service ignored the `startTime` and `endTime` keys the client sent.
+
 ## [0.1.1] - 2026-12-17
 
 ### Fixed

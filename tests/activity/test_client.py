@@ -7,13 +7,20 @@ import pytest
 
 from mi_fitness_sync.activity.client import (
     ACTIVITY_LIST_ENDPOINT,
+    FITNESS_DATA_START_PADDING_SECONDS,
     MiFitnessActivitiesClient,
 )
-from mi_fitness_sync.activity.models import Activity, ActivityPage, ActivitySample, FitnessDataPage
+from mi_fitness_sync.activity.models import (
+    Activity,
+    ActivityPage,
+    ActivitySample,
+    FitnessDataPage,
+)
 from mi_fitness_sync.exceptions import MiFitnessError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+    from typing import Any
 
     from mi_fitness_sync.auth.state import AuthState
 
@@ -804,3 +811,82 @@ def test_list_activities_includes_activity_with_none_start_time(
     result = client.list_activities(start_time=1000, end_time=3000, limit=20)
 
     assert len(result) == 2
+
+
+STEPS_WINDOW_START = 1797523200
+STEPS_WINDOW_END = 1797526800
+
+
+def _steps_item(time_value: int, steps: int = 80) -> dict[str, object]:
+    return {
+        "sid": "huami.123",
+        "key": "steps",
+        "time": time_value,
+        "value": json.dumps({"steps": steps}),
+    }
+
+
+class FakeFitnessDataTransport:
+    """Serves get_fitness_data_by_time pages keyed by the request's next_key."""
+
+    def __init__(self, pages: Mapping[str | None, dict[str, Any]]) -> None:
+        self._pages = pages
+        self.payloads: list[dict[str, Any]] = []
+
+    def request_json(
+        self,
+        *,
+        endpoint: str,
+        path: str,
+        request_payload: dict[str, Any],
+        request_label: str,
+    ) -> dict[str, Any]:
+        self.payloads.append(dict(request_payload))
+        return {"result": self._pages[request_payload.get("next_key")]}
+
+
+def _client_with_pages(
+    auth_state: AuthState,
+    monkeypatch: pytest.MonkeyPatch,
+    pages: Mapping[str | None, dict[str, Any]],
+) -> tuple[MiFitnessActivitiesClient, FakeFitnessDataTransport]:
+    client = MiFitnessActivitiesClient(auth_state)
+    transport = FakeFitnessDataTransport(pages)
+    monkeypatch.setattr(client._transport, "request_json", transport.request_json)
+    return client, transport
+
+
+def _single_page(items: list[dict[str, object]]) -> dict[str | None, dict[str, Any]]:
+    return {None: {"data_list": items, "has_more": False, "next_key": None}}
+
+
+def test_get_activity_detail_item_requests_padded_snake_case_window(
+    auth_state: AuthState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    activity = _make_activity(STEPS_WINDOW_START)
+    client, transport = _client_with_pages(auth_state, monkeypatch, _single_page([]))
+
+    client._get_activity_detail_item(activity)
+
+    assert transport.payloads[0]["start_time"] == (
+        STEPS_WINDOW_START - FITNESS_DATA_START_PADDING_SECONDS
+    )
+    assert "startTime" not in transport.payloads[0]
+
+
+def test_fitness_data_start_padding_covers_three_hours() -> None:
+    assert FITNESS_DATA_START_PADDING_SECONDS >= 3 * 3600
+
+
+def test_get_activity_detail_item_ignores_rows_before_activity_start(
+    auth_state: AuthState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    activity = _make_activity(STEPS_WINDOW_START)
+    activity.raw_record = {}
+    earlier = {"sid": "sid", "key": "key", "time": STEPS_WINDOW_START - 60, "value": "{}"}
+    matching = {"sid": "sid", "key": "key", "time": STEPS_WINDOW_START, "value": "{}"}
+    client, _ = _client_with_pages(auth_state, monkeypatch, _single_page([earlier, matching]))
+
+    item = client._get_activity_detail_item(activity)
+
+    assert item["time"] == STEPS_WINDOW_START
