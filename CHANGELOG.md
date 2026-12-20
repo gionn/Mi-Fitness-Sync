@@ -15,6 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The workout detail lookup now bounds its fitness-data request to the activity's time window. The service ignored the `startTime` and `endTime` keys the client sent.
 - FIT exports write the session's average step length in millimetres per step, as FIT defines it. They used to write metres per stride, so a walk with a 731 mm step showed 1.5 mm. An average above 6553.4 mm, which only a wrong step count produces, is too large for the field and is left out.
+- Outdoor runs, walks, hikes, mountaineering and trail runs now export a cumulative per-point distance in FIT, TCX and GPX, which apps need to build splits and best efforts. `activity-detail --json` now reports each sample's `distance_meters` for these workouts as the distance covered since the start in metres. Before, it held the raw per-second value in decimetres.
 
 ## [0.1.1] - 2026-12-17
 
